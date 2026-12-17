@@ -128,6 +128,20 @@ A TV detecta erros de rede e verifica sinais de atividade do servidor. A API env
 
 As tentativas automáticas usam espera crescente de 2, 4, 8, 16 e no máximo 30 segundos. Antes de reabrir a conexão em tempo real, a TV consulta `/api/state`, com timeout de 8 segundos, e recebe o catálogo atual. Se essa consulta funcionar e a conexão em tempo real continuar indisponível, o aviso muda para **Atualização periódica**; a TV continua buscando os preços nas tentativas seguintes, sem anunciar que está “ao vivo”.
 
+Além dessa recuperação, enquanto o canal está aberto a TV confere o catálogo
+por HTTP a cada 30 segundos, mesmo recebendo heartbeats. Assim, eventos perdidos
+não deixam preços antigos na tela indefinidamente. A consulta não fecha o SSE,
+não usa cache e tem timeout de 8 segundos; uma falha inicia a recuperação normal.
+Se chegar um evento durante a consulta, a resposta HTTP é descartada para não
+sobrescrever esse evento. Respostas de conexões encerradas também são ignoradas.
+Os intervalos dependem da execução do navegador: suspensão do aparelho ou do
+JavaScript exige retomada pelo sistema da TV ou pelo gerenciador de quiosque.
+
+Validação funcional: `node --test tests/tv-connection.test.js` cobre eventos
+perdidos com heartbeat ativo, concorrência entre HTTP e SSE, timeout e encerramento,
+além das tentativas de reconexão. Validação visual: não realizada nesta mudança;
+não houve alteração de HTML, CSS ou componentes visuais.
+
 O botão **Tentar novamente** antecipa a recuperação. O evento de retorno da rede do navegador também dispara uma tentativa imediata. Respostas de conexões antigas são ignoradas para impedir que dados atrasados substituam o catálogo novo. A troca de páginas continua funcionando com os últimos dados durante a perda de conexão.
 
 O catálogo e sua data de recebimento são guardados no navegador quando o armazenamento local está disponível. Isso não substitui os arquivos da aplicação: para abrir a página do zero sem rede, HTML, JavaScript e CSS precisam estar disponíveis no navegador; não há service worker para instalação offline completa.

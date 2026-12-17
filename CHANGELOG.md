@@ -1,5 +1,10 @@
 # Histórico
 
+## 2.7.8
+
+- Confere os preços por HTTP a cada 30 segundos mesmo com o canal de eventos ativo, recuperando atualizações perdidas sem depender apenas dos heartbeats.
+- Reinicia a recuperação quando essa consulta falha ou excede oito segundos e ignora respostas atrasadas após eventos novos ou encerramento da conexão.
+
 ## 2.7.7
 
 - Balanceia automaticamente os produtos entre páginas, preservando a ordem e evitando uma última tela com poucos itens. TV, prévia, abas, busca e editor usam a mesma regra de divisão, limitada a 16 linhas por coluna (32 produtos em duas colunas ou 16 em uma).

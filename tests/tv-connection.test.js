@@ -101,3 +101,45 @@ test('dados inválidos não substituem o catálogo e recuperação periódica n�
   await f.tick(2000); assert.equal(f.status().phase, 'polling');
   f.sources[1].fail(); assert.equal(f.status().phase, 'polling'); f.connection.stop();
 });
+
+test('confere preços por HTTP mesmo recebendo heartbeats sem eventos de atualização', async () => {
+  const f = fixture(); const source = f.sources[0]; source.send(snapshot(1000));
+  await f.tick(20000); source.heartbeat();
+  await f.tick(10000);
+  assert.equal(f.states.at(-1).state.products[0].price, 2000);
+  assert.equal(source.closed, false);
+  await f.tick(10000); source.heartbeat();
+  await f.tick(20000);
+  assert.equal(f.states.length, 3);
+  f.connection.stop(); assert.equal(f.tasks.size, 0);
+});
+
+test('consulta periódica não sobrescreve evento recebido durante a requisição', async () => {
+  let resolve;
+  const f = fixture({ fetchState: () => new Promise(done => { resolve = done; }) });
+  f.sources[0].send(snapshot(1000)); await f.tick(30000);
+  f.sources[0].send(snapshot(3000)); resolve(snapshot(2000)); await f.tick(0);
+  assert.equal(f.states.at(-1).state.products[0].price, 3000);
+  f.connection.stop(); assert.equal(f.tasks.size, 0);
+});
+
+test('timeout da conferência periódica recupera a conexão sem apagar os preços', async () => {
+  let signal;
+  const f = fixture({ fetchState: requestSignal => {
+    signal = requestSignal;
+    return new Promise((resolve, reject) => requestSignal.addEventListener('abort', () => reject(new Error('Timeout'))));
+  } });
+  f.sources[0].send(snapshot(1000)); await f.tick(30000);
+  await f.tick(8000);
+  assert.equal(signal.aborted, true); assert.equal(f.sources[0].closed, true);
+  assert.equal(f.status().phase, 'offline'); assert.equal(f.states.length, 1);
+  f.connection.stop(); assert.equal(f.tasks.size, 0);
+});
+
+test('resposta periódica tardia é ignorada após parar a TV', async () => {
+  let resolve;
+  const f = fixture({ fetchState: () => new Promise(done => { resolve = done; }) });
+  f.sources[0].send(snapshot(1000)); await f.tick(30000);
+  f.connection.stop(); resolve(snapshot(2000)); await f.tick(0);
+  assert.equal(f.states.length, 1); assert.equal(f.tasks.size, 0);
+});

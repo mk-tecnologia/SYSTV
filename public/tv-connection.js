@@ -17,18 +17,23 @@ export function createTVConnection({
 }) {
   let source, retryTimer, request, watchdog, generation = 0, attempts = 0;
   let lastTraffic = now(), stopped = false, polling = false;
+  let auditRequest, lastAudit = now(), revision = 0;
   const publish = (phase, nextRetryAt = null) => onStatus({ phase, lastSyncedAt, nextRetryAt, attempts });
   const closeSource = () => { source?.close(); source = null; };
-  const cancelRequest = () => { request?.abort(); request = null; };
+  const cancelRequest = () => {
+    request?.abort(); request = null;
+    auditRequest?.abort(); auditRequest = null;
+  };
   function accept(snapshot) {
     if (!snapshot?.settings || typeof snapshot.settings.name !== 'string'
       || !Array.isArray(snapshot.screens) || !Array.isArray(snapshot.products)) throw new Error('Dados inválidos.');
     lastSyncedAt = now();
     onState(snapshot, lastSyncedAt);
+    revision++;
   }
   function failed(token) {
     if (stopped || token !== generation) return;
-    generation++; closeSource();
+    generation++; closeSource(); cancelRequest();
     timers.clearTimeout(retryTimer);
     const delay = Math.min(30000, 2000 * 2 ** Math.min(attempts++, 4));
     publish(polling ? 'polling' : 'offline', now() + delay);
@@ -82,8 +87,28 @@ export function createTVConnection({
     }
     connect();
   }
+  // Confere o catálogo mesmo quando o SSE envia heartbeats, mas perde atualizações.
+  async function audit() {
+    if (stopped || request || auditRequest) return;
+    lastAudit = now();
+    const token = generation, version = revision;
+    const controller = new AbortController(); auditRequest = controller;
+    const timeout = timers.setTimeout(() => controller.abort(), 8000);
+    try {
+      const snapshot = await fetchState(controller.signal);
+      if (stopped || token !== generation || controller.signal.aborted) return;
+      // Um evento recebido durante a consulta tem prioridade sobre a resposta HTTP.
+      if (version === revision) accept(snapshot);
+    } catch {
+      if (!stopped && token === generation) { polling = false; failed(token); }
+    } finally {
+      timers.clearTimeout(timeout);
+      if (auditRequest === controller) auditRequest = null;
+    }
+  }
   function check() {
     if (source && now() - lastTraffic > 45000) { polling = false; failed(generation); }
+    if (source && now() - lastAudit >= 30000) void audit();
   }
   return {
     start() {
